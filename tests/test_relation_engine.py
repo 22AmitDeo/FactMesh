@@ -111,3 +111,26 @@ def test_incremental_processing_workflow(db_session):
     assert relations[0].type == "contradicts"
     assert relations[0].fact_id_a == "f2"
     assert relations[0].fact_id_b == "f1"
+
+
+def test_flagged_quotes_are_never_compared(db_session):
+    for n, flagged in ((1, False), (2, True)):
+        db_session.add(DocumentModel(id=f"d{n}", filename=f"d{n}.pdf", file_path=f"d{n}.pdf"))
+        fact = FactModel(
+            id=f"g{n}",
+            doc_id=f"d{n}",
+            page=1,
+            quote="Headcount stood at 100.",
+            subject="headcount",
+            predicate="stood at",
+            value="100",
+            time_scope="FY24",
+            is_hallucinated_quote=flagged,
+        )
+        db_session.add(fact)
+        db_session.commit()
+        assert RelationEngine.process_new_facts_incrementally(db_session, [fact]) == []
+    assert list(vector_index.entries) == ["g1"]
+
+    RelationEngine.reindex_all_existing_facts(db_session)
+    assert list(vector_index.entries) == ["g1"]

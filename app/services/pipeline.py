@@ -4,7 +4,7 @@ import asyncio
 import logging
 import uuid
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Set
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -26,6 +26,7 @@ class IngestionPipeline:
         file_path: str | Path,
         filename: Optional[str] = None,
         doc_id: Optional[str] = None,
+        pages: Optional[Set[int]] = None,
     ) -> DocumentModel:
         """
         Processes a PDF document end-to-end:
@@ -33,6 +34,8 @@ class IngestionPipeline:
         2. Streams pages and extracts facts concurrently with semaphore bounding.
         3. Saves facts to SQLite with character grounding and spatial bboxes.
         4. Incrementally discovers cross-document relationships without O(N^2) rebuild.
+
+        `pages` limits extraction to those page numbers (1-based). By default every page is read.
         """
         path = Path(file_path)
         if not path.exists():
@@ -105,6 +108,8 @@ class IngestionPipeline:
             # 3. Stream pages and launch concurrent tasks
             tasks = []
             for parsed_page in PDFParser.stream_pages(path):
+                if pages is not None and parsed_page.page_num not in pages:
+                    continue
                 tasks.append(process_single_page(parsed_page))
 
             # Gather all extracted facts

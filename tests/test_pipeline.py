@@ -55,3 +55,10 @@ async def test_end_to_end_pipeline_processing(db_session, test_pdf: Path):
     assert grounded_fact.quote
     assert grounded_fact.char_start >= 0
     assert grounded_fact.bbox is not None
+
+
+@pytest.mark.asyncio
+async def test_pages_limits_extraction(db_session, test_pdf: Path):
+    doc = await IngestionPipeline.process_document(db=db_session, file_path=test_pdf, pages={2})
+    facts = db_session.query(FactModel).filter_by(doc_id=doc.id).all()
+    assert facts and {f.page for f in facts} == {2}

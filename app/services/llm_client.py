@@ -26,9 +26,8 @@ class LLMClient:
 
         if settings.GEMINI_API_KEY:
             try:
-                import google.generativeai as genai
-                genai.configure(api_key=settings.GEMINI_API_KEY)
-                self.gemini_client = genai.GenerativeModel(settings.GEMINI_MODEL)
+                from google import genai
+                self.gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
                 logger.info("Gemini client initialized successfully.")
             except Exception as e:
                 logger.warning(f"Failed to initialize Gemini client: {e}")
@@ -58,12 +57,20 @@ class LLMClient:
         if self.gemini_client:
             try:
                 full_prompt = f"{system_instruction}\n\n{prompt}\n\nReturn response ONLY as valid JSON."
-                response = self.gemini_client.generate_content(full_prompt)
+                response = self.gemini_client.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=full_prompt,
+                )
                 return self._parse_json(response.text)
             except Exception as e:
                 logger.warning(f"Gemini generation failed: {e}")
 
-        # 3. Deterministic Heuristic Fallback (For offline test suites and zero-key environments)
+        # A configured model that failed must not be replaced by keyword rules:
+        # their output would be stored next to real model output and look the same.
+        if self.groq_client or self.gemini_client:
+            raise RuntimeError("Every configured LLM provider failed.")
+
+        # 3. Keyword rules, only when no API key is set
         return self._heuristic_fallback(prompt)
 
     def _parse_json(self, text: str) -> Any:
@@ -161,6 +168,16 @@ class LLMClient:
 
         return {"facts": facts[:10]}
 
+    @staticmethod
+    def _same_metric(subject_a: str, subject_b: str) -> bool:
+        """True when two subjects use the same words, ignoring order and filler words."""
+        filler = {"the", "a", "an", "of", "from", "our", "total"}
+
+        def words(subject: str) -> set:
+            return set(re.findall(r"[a-z]+", subject.lower())) - filler
+
+        return bool(words(subject_a)) and words(subject_a) == words(subject_b)
+
     def _heuristic_relation_judge(self, prompt: str) -> Dict[str, Any]:
         """Heuristic relationship reasoning between Fact A and Fact B."""
         # Extract section blocks for Fact A and Fact B
@@ -177,6 +194,14 @@ class LLMClient:
         time_b = extract_field(part_b, "Time Scope").lower()
         subj_a = extract_field(part_a, "Subject").lower()
         subj_b = extract_field(part_b, "Subject").lower()
+
+        # The rules can only compare two values of the same metric
+        if not self._same_metric(subj_a, subj_b):
+            return {
+                "type": "unrelated",
+                "difference_type": "none",
+                "explanation": "The offline rules only compare facts about the same metric.",
+            }
 
         # Case 1: Reconciled by context if time scopes differ (e.g. Q4 vs FY24)
         if (

@@ -101,6 +101,10 @@ class RelationEngine:
         discovered_relations: List[RelationModel] = []
 
         for new_fact in new_facts:
+            # A quote that is not in the source is kept for review but never compared
+            if new_fact.is_hallucinated_quote:
+                continue
+
             # 1. Embed new fact
             v_new = embedding_service.embed_fact(new_fact.subject, new_fact.predicate, new_fact.value)
             
@@ -157,7 +161,7 @@ class RelationEngine:
     @classmethod
     def reindex_all_existing_facts(cls, db: Session) -> None:
         """Loads all existing facts from SQLite into the vector index on application startup."""
-        facts = db.query(FactModel).all()
+        facts = db.query(FactModel).filter(FactModel.is_hallucinated_quote.isnot(True)).all()
         vector_index.clear()
         for f in facts:
             v = embedding_service.embed_fact(f.subject, f.predicate, f.value)

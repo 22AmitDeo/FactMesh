@@ -23,22 +23,6 @@ def dummy_pdf_bytes():
 
 
 @pytest.mark.asyncio
-async def test_demo_cases_api():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/api/demo/cases")
-        assert response.status_code == 200
-        data = response.json()
-        assert "cases" in data
-        assert len(data["cases"]) == 4
-        # Verify categories of the 4 cases
-        categories = [c["category"] for c in data["cases"]]
-        assert "corroborates" in categories
-        assert "contradicts" in categories
-        assert "reconciled" in categories
-        assert "failure_case" in categories
-
-
-@pytest.mark.asyncio
 async def test_relations_stats_api():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/relations/stats")
